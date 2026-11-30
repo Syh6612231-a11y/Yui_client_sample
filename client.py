@@ -1,7 +1,6 @@
 import socket
-
+import shutil
 from sympy import false
-
 import voice2text
 import torch
 from pathlib import Path
@@ -9,8 +8,8 @@ from qwen_asr import Qwen3ASRModel
 import TTS
 import myTools
 import actions
-
-
+import os
+import json
 HOST = "127.0.0.1" # 服务端 IP（本机测试用 127.0.0.1）
 PORT = 8888
 
@@ -56,19 +55,36 @@ def main():
                 continue
             print("请输入密码：")
             password = input()
-            print("请输入角色名：")
-            character_name = input()
             if num == "1":
                 client_socket.sendall("login$".encode("utf-8"))
                 client_socket.sendall((username + "$").encode("utf-8"))
                 client_socket.sendall((password + "$").encode("utf-8"))
-                client_socket.sendall((character_name + "$").encode("utf-8"))
+
                 recv_buf = b""
                 result, recv_buf = myTools.get_a_message(client_socket, recv_buf)
                 if result == "login_success":
                     login = True
                     print("登录成功")
+                    recv_buf = b""
+                    payload, recv_buf = myTools.get_a_message(client_socket, recv_buf)
+                    character_name_list = json.loads(payload)
+                    print(f"可选角色：{character_name_list}")
+                    print("请选择对话角色：")
+                    character_name = input()
+                    client_socket.sendall((character_name + "$").encode("utf-8"))
                     character_path = user_path + "/" + username + "/" + character_name
+                    segement_cut_limit = 15  # 默认切片限制为 15
+                    hello = "你好呀，这里是团宝" # 默认打招呼语音
+                    try:
+                        with open(character_path+"/segement_cut_limit.txt", 'r', encoding='utf-8') as f:
+                            segement_cut_limit = int(f.read().strip())
+                        with open(character_path+"/hello.txt", 'r', encoding='utf-8') as f:
+                            hello = f.read().strip()
+                            print(hello)
+                    except FileNotFoundError:
+                        print("本地文件缺失，使用默认切片上限和hello语音")
+                    segments = myTools.split_by_chinese(hello, limit=segement_cut_limit)
+                    TTS.segments2voice(character_name, character_path, segments, "surprise", 70)
                     recv_buf = b""
                     memory_management_is_success, recv_buf = myTools.get_a_message(client_socket, recv_buf)
                     if memory_management_is_success == "memory_management_unsuccess":
@@ -84,7 +100,7 @@ def main():
                     """4.如果是连接断开就直接关闭客户端"""
                     try:
                         while True:
-                            print("请输入需要向服务器发送的请求：（1.chat 3.change_character 5.back2login [输入quit]）添加和删除目前只能手动操作")
+                            print("请输入需要向服务器发送的请求：（1.chat 2.change_character 3.back2login [输入quit退出]）添加和删除角色需要手动到后台添加")
                             req = input()
                             if req == "1":
                                 if input_mode == 1:
@@ -93,9 +109,9 @@ def main():
                                         print("text为空")
                                         continue
                                 elif input_mode == 2:
-                                    print("正在努力倾听您的话：")
+                                    print("正在倾听......")
                                     text = voice2text.v2t(asr_model)
-                                print(f"玉舟哥哥说：{text}")
+                                print(f"输入：{text}")
                                 # 发送文本，必须以 $ 结尾
                                 client_socket.sendall("chat$".encode("utf-8"))
                                 client_socket.sendall((text + "$").encode("utf-8"))
@@ -107,7 +123,7 @@ def main():
                                 # 0: "sadness", 1: "happiness", 2: "like", 3: "anger", 4: "fear", 5: "surprise", 6: "disgust"
                                 sentiment_label, recv_buf = myTools.get_a_message(client_socket, recv_buf)  # 接收情感标签
                                 sentiment_confidence, recv_buf = myTools.get_a_message(client_socket,recv_buf)  # 接收情感标签可信度（这是一个浮点数，需要做类型转换）
-                                print(f"由比滨结衣：{reply}")
+                                print(f"{character_name}：{reply}")
                                 print(f"控制代码：{control_code_str}")
                                 print(f"情感标签：{sentiment_label}")
                                 print(f"情感可信度{sentiment_confidence}")
@@ -117,25 +133,10 @@ def main():
                                         actions.do_action(home_status, code)
                                     print(home_status.to_prompt())
                                 # ---------- 调用语音生成 ----------
-                                segments = myTools.split_by_chinese(reply, limit=12)
-                                TTS.segments2voice(character_name, character_path, segments, "happiness", sentiment_confidence)
-                                """目前，创建角色、切换角色以及删除角色都仅完成了服务器端的开发，客户端还需要开发对应的切换,例如：语音模型"""
-                            elif req == "add":
-                                print("请输入角色姓名：")
-                                new_character_name = input()
-                                print("请输入角色设定")
-                                character_set = input()
-                                client_socket.sendall("create_a_new_character$".encode("utf-8"))
-                                client_socket.sendall((new_character_name + "$").encode("utf-8"))
-                                client_socket.sendall((character_set + "$").encode("utf-8"))
-                                recv_buf = b""
-                                create_success, recv_buf = myTools.get_a_message(client_socket, recv_buf)
-                                if create_success == "create_success":
-                                    print(f"新角色{new_character_name}创建成功")
-                                    # 这里需要补充客户端的处理
-                                elif create_success == "create_unsuccess":
-                                    print(f"新角色{new_character_name}创建失败")
-                            elif req == "3":
+                                # segments = myTools.split_by_chinese(reply, limit=segement_cut_limit)
+                                segments = [reply]
+                                TTS.segments2voice(character_name, character_path, segments, sentiment_label, 90)
+                            elif req == "2":
                                 print("请输入需要切换的角色名称：")
                                 change_name = input()
                                 if change_name == character_name:
@@ -151,19 +152,7 @@ def main():
                                     character_name =change_name
                                 elif result == "change_unsuccess":
                                     print("角色切换失败")
-                            elif req == "delete":
-                                print("删除角色")
-                                deletet_name = input()
-                                client_socket.sendall("delete_character$".encode("utf-8"))
-                                client_socket.sendall((deletet_name + "$").encode("utf-8"))
-                                recv_buf = b""
-                                result, recv_buf = myTools.get_a_message(client_socket, recv_buf)
-                                if result == "delete_success":
-                                    print("角色删除成功")
-                                    # 客户端的处理
-                                elif result == "delete_unsuccess":
-                                    print("角色删除失败")
-                            elif req == "5":
+                            elif req == "3":
                                 print("返回登录")
                                 client_socket.sendall("back2login$".encode("utf-8"))
                                 recv_buf = b""
@@ -199,6 +188,20 @@ def main():
                 recv_buf = b""
                 result, recv_buf = myTools.get_a_message(client_socket, recv_buf)
                 if result == "setup_success":
+                    # 将 new_user复制到user_data文件夹下面并修改名称为username
+                    src_dir = os.path.join("new_user")
+                    dst_dir = os.path.join("user_data", username)
+                    try:
+                        # 复制整个目录
+                        shutil.copytree(src_dir, dst_dir)
+                        print(f"账号 {username} 创建成功")
+                        continue
+                    except FileNotFoundError as e:
+                        print(f"创建账号失败: 源目录 new_user 不存在 -> {e}")
+                        continue
+                    except Exception as e:
+                        print(f"创建账号失败: {e}")
+                        continue
                     print("账号创建成功")
                 elif result == "username_exist":
                     print("用户已存在，请登录")
