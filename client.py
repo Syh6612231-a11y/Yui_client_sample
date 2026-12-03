@@ -65,6 +65,14 @@ def main():
                 if result == "login_success":
                     login = True
                     print("登录成功")
+                    try:
+                        with open("action_prompt.txt", 'r', encoding='utf-8') as f:
+                            action_prompt = f.read().strip()
+                            client_socket.sendall((action_prompt+"$").encode("utf-8"))
+                    except FileNotFoundError:
+                        print("action_prompt.txt文件缺失，请检查客户端")
+                        client_socket.close()
+                        return
                     recv_buf = b""
                     payload, recv_buf = myTools.get_a_message(client_socket, recv_buf)
                     character_name_list = json.loads(payload)
@@ -73,6 +81,7 @@ def main():
                     character_name = input()
                     client_socket.sendall((character_name + "$").encode("utf-8"))
                     character_path = user_path + "/" + username + "/" + character_name
+
                     segement_cut_limit = 15  # 默认切片限制为 15
                     hello = "你好呀，这里是团宝" # 默认打招呼语音
                     try:
