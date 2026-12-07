@@ -10,14 +10,14 @@ import myTools
 import actions
 import os
 import json
-HOST = "127.0.0.1" # 服务端 IP（本机测试用 127.0.0.1）
+HOST = "2408:8256:2288:a9e2:a19b:8431:2982:b48d" # 服务端 IP（本机测试用 127.0.0.1）
 PORT = 8888
 
 
 def main():
     text=""
     input_mode = 2 # 切换输入模式
-    client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    client_socket = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
     home_status = actions.HomeStatus() # 初始化状态机
     # ===== 加载 Qwen3-ASR 模型 =====
     print("正在加载 Qwen3-ASR 模型...")
